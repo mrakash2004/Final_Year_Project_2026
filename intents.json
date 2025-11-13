@@ -1,0 +1,82 @@
+{
+  "intents": [
+    {
+      "tag": "greeting",
+      "patterns": [
+        "hello", "hi", "hey", "good morning", "good evening",
+        "kemon acho", "bhalo achen", "namaste", "kaise ho", "kem cho"
+      ],
+      "responses": {
+        "en": [
+          "Hey there! How are you today?",
+          "Hello! Nice to see you 😄",
+          "Hi! How’s everything going?"
+        ],
+        "bn": [
+          "হাই! কেমন আছো? 😊",
+          "তোমায় দেখে ভালো লাগছে!",
+          "হ্যালো! দিনটা কেমন কাটছে?"
+        ],
+        "hi": [
+          "नमस्ते! कैसे हो? 😊",
+          "हाय! सब कैसा चल रहा है?",
+          "आपसे मिलकर अच्छा लगा!"
+        ]
+      }
+    },
+    {
+      "tag": "feeling_response",
+      "patterns": [
+        "i am fine", "i am good", "i am okay", "ami bhalo achi", "main thik hoon"
+      ],
+      "responses": {
+        "en": ["That’s awesome to hear! 😊", "Glad you’re doing well!"],
+        "bn": ["ভালো শুনে খুশি হলাম! 😄", "চমৎকার!"],
+        "hi": ["अच्छा लगा सुनकर! 😊", "वाह! बहुत बढ़िया!"]
+      }
+    },
+    {
+      "tag": "doing",
+      "patterns": [
+        "what are you doing", "ki korcho", "tum kya kar rahe ho"
+      ],
+      "responses": {
+        "en": ["Just chatting with you 😄", "Talking to awesome humans like you!"],
+        "bn": ["তোমার সাথেই তো কথা বলছি 😄", "মানুষদের সাথে আড্ডা দিচ্ছি!"],
+        "hi": ["तुमसे बात कर रहा हूँ 😄", "लोगों से बातें कर रहा हूँ!"]
+      }
+    },
+    {
+      "tag": "fact_national_bird",
+      "patterns": [
+        "what is the national bird of india", "bharoter rashtrio pakhi ki",
+        "भारत का राष्ट्रीय पक्षी कौन सा है"
+      ],
+      "responses": {
+        "en": ["The national bird of India is the Peacock 🦚"],
+        "bn": ["ভারতের জাতীয় পাখি হলো ময়ূর 🦚"],
+        "hi": ["भारत का राष्ट्रीय पक्षी मोर है 🦚"]
+      }
+    },
+    {
+      "tag": "goodbye",
+      "patterns": [
+        "bye", "goodbye", "see you", "biday", "বিদায়", "phir milenge"
+      ],
+      "responses": {
+        "en": ["Goodbye! Take care 👋", "See you soon!"],
+        "bn": ["বিদায়! ভালো থেকো 👋", "আবার দেখা হবে!"],
+        "hi": ["अलविदा! ध्यान रखना 👋", "फिर मिलते हैं!"]
+      }
+    },
+    {
+      "tag": "unknown",
+      "patterns": [],
+      "responses": {
+        "en": ["I'm not sure I understand yet 🤔"],
+        "bn": ["আমি পুরোটা বুঝতে পারিনি 🤔"],
+        "hi": ["मुझे समझ नहीं आया 🤔"]
+      }
+    }
+  ]
+}

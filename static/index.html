@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chatbot</title>
+  <style>
+    body {
+      font-family: "Inter", "Segoe UI", sans-serif;
+      background: radial-gradient(circle at top left, #0d0d0d, #1b1b1b);
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      height: 100vh;
+      margin: 0;
+      padding: 20px;
+    }
+
+    h1 {
+      font-weight: 600;
+      font-size: 1.8rem;
+      margin-bottom: 15px;
+      color: #00e5ff;
+      letter-spacing: 0.5px;
+    }
+
+    #chat-box {
+      width: 90%;
+      max-width: 750px;
+      height: 70vh;
+      background: rgba(30, 30, 30, 0.95);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      box-shadow: 0 4px 25px rgba(0, 0, 0, 0.3);
+      border-radius: 12px;
+      padding: 15px 20px;
+      overflow-y: auto;
+      margin-bottom: 20px;
+      backdrop-filter: blur(8px);
+      scroll-behavior: smooth;
+    }
+
+    .message {
+      margin: 10px 0;
+      padding: 14px 18px;
+      border-radius: 10px;
+      max-width: 80%;
+      line-height: 1.4;
+      font-size: 1rem;
+      animation: fadeIn 0.3s ease;
+    }
+
+    .user {
+      background: linear-gradient(135deg, #2196f3, #1976d2);
+      align-self: flex-end;
+      margin-left: auto;
+      border-bottom-right-radius: 2px;
+    }
+
+    .bot {
+      background: #262626;
+      align-self: flex-start;
+      margin-right: auto;
+      border-bottom-left-radius: 2px;
+    }
+
+    #input-area {
+      display: flex;
+      width: 90%;
+      max-width: 700px;
+      background: #1a1a1a;
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 0 15px rgba(0, 0, 0, 0.2);
+    }
+
+    input {
+      flex: 1;
+      padding: 14px;
+      border: none;
+      background: transparent;
+      color: white;
+      font-size: 1rem;
+      outline: none;
+    }
+
+    button {
+      padding: 14px 22px;
+      border: none;
+      background: #00bcd4;
+      color: white;
+      font-weight: 600;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: 0.3s ease;
+    }
+
+    button:hover {
+      background: #0097a7;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    ::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: #444;
+      border-radius: 10px;
+    }
+  </style>
+</head>
+<body>
+  <h1>💬 Chat with FastAPI Bot</h1>
+  <div id="chat-box"></div>
+  <div id="input-area">
+    <input type="text" id="user-input" placeholder="Type your message..." onkeypress="if(event.key==='Enter'){sendMessage()}" />
+    <button onclick="sendMessage()">Send</button>
+  </div>
+
+  <script>
+    async function sendMessage() {
+      const input = document.getElementById("user-input");
+      const chatBox = document.getElementById("chat-box");
+      const message = input.value.trim();
+      if (!message) return;
+
+      const userMsgDiv = document.createElement("div");
+      userMsgDiv.classList.add("message", "user");
+      userMsgDiv.textContent = message;
+      chatBox.appendChild(userMsgDiv);
+      input.value = "";
+
+      const loadingMsg = document.createElement("div");
+      loadingMsg.classList.add("message", "bot");
+      loadingMsg.textContent = "Typing...";
+      chatBox.appendChild(loadingMsg);
+      chatBox.scrollTop = chatBox.scrollHeight;
+
+      try {
+        const response = await fetch("/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message }),
+        });
+        const data = await response.json();
+        loadingMsg.remove();
+
+        const botMsgDiv = document.createElement("div");
+        botMsgDiv.classList.add("message", "bot");
+        botMsgDiv.textContent = data.response;
+        chatBox.appendChild(botMsgDiv);
+      } catch {
+        loadingMsg.textContent = "⚠️ Connection error.";
+      }
+
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+  </script>
+</body>
+</html>
