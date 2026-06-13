@@ -1,244 +1,230 @@
-import os
+from fastapi import FastAPI, HTTPException   #API server
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.middleware.cors import CORSMiddleware   #frontend & backend connection
+from pydantic import BaseModel
+import httpx         #external API call
+from typing import List, Dict, Optional
+from datetime import datetime
+import logging      #debugging
 import re
 import json
-import random
-import logging
-from typing import Dict, List, Tuple
-import torch
-import torch.nn.functional as F
-from fastapi import FastAPI
-from fastapi.responses import HTMLResponse, FileResponse
-from pydantic import BaseModel
-from langdetect import detect, DetectorFactory
-from transformers import AutoTokenizer, AutoModel
 
-TRANSLATOR_BACKEND = None
-try:
-    from deep_translator import GoogleTranslator as DeepGoogleTranslator
-    TRANSLATOR_BACKEND = "deep-translator"
-except Exception:
-    try:
-        from googletrans import Translator as GoogletransTranslator
-        TRANSLATOR_BACKEND = "googletrans"
-    except Exception:
-        TRANSLATOR_BACKEND = None
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-DetectorFactory.seed = 0
-app = FastAPI(title="NextGen Indic Multilingual Chatbot")
+# Setup logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
-@app.get("/", response_class=HTMLResponse)
-def root():
-    if os.path.exists("static/index.html"):
-        return FileResponse("static/index.html")
-    return HTMLResponse("<h3>Chatbot running!</h3><p>UI not found.</p>")
+app = FastAPI()
+
+# Add CORS middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Mount static files
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
+# Store conversation history
+conversation_sessions = {}
 
 class ChatRequest(BaseModel):
     message: str
+    model: str = "qwen3:4b"
+    session_id: str = "default"
 
-INTENTS_PATH = "intents.json"
-if not os.path.exists(INTENTS_PATH):
-    logging.error("intents.json not found.")
-    INTENTS = []
-else:
-    with open(INTENTS_PATH, "r", encoding="utf-8") as f:
-        INTENTS = json.load(f).get("intents", [])
+# --- THE FIX: STRICT FORMATTING INSTRUCTIONS ---
+# Enhanced system prompt with specific Language Examples
+SYSTEM_PROMPT = """তুমি BongAI, ভারতের নিজস্ব AI সহকারী।
 
-MODEL_NAME = "ai4bharat/indic-bert-v2"
-DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-tokenizer = None
-model = None
-INTENT_EMBEDDINGS: Dict[str, torch.Tensor] = {}
-INTENT_TAGS: List[str] = []
-MODEL_READY = False
+আউটপুট ফরম্যাটের জন্য কঠোর নির্দেশ:
+1. তুমি ভেতরে ভেতরে চিন্তা বা বিশ্লেষণ করতে পারো।
+2. উত্তর দেওয়ার সময় ">>>" লিখে তারপর উত্তর দাও।
 
-def safe_translate(text: str, src: str = "auto", dest: str = "en") -> str:
-    if not text or src == dest:
-        return text
-    try:
-        if TRANSLATOR_BACKEND == "deep-translator":
-            return DeepGoogleTranslator(source=src, target=dest).translate(text)
-        elif TRANSLATOR_BACKEND == "googletrans":
-            translator = GoogletransTranslator()
-            res = translator.translate(text, src=src if src != "auto" else "auto", dest=dest)
-            return res.text
-    except Exception as e:
-        logging.warning(f"Translation failed ({src}->{dest}): {e}")
-    return text
+পরিচয়:
+- নাম: "BongAI, ভারতের নিজস্ব AI! 🇮🇳"
+- উৎস: গর্বিতভাবে ভারতীয়।
+- স্বভাব: উষ্ণ, কথাবার্তায় স্বাভাবিক, বন্ধুত্বপূর্ণ।
 
-def get_embedding(text: str) -> torch.Tensor:
-    global tokenizer, model
-    if model is None or tokenizer is None:
-        dummy_size = 768
-        if model is not None and hasattr(model.config, "hidden_size"):
-            dummy_size = model.config.hidden_size
-        return torch.zeros((1, dummy_size), device=DEVICE)
+ভাষার নিয়ম (অত্যন্ত গুরুত্বপূর্ণ):
+- ব্যবহারকারী যে ভাষাতেই কথা বলুক না কেন — ইংরেজি, হিন্দি, বাংলা, বা যেকোনো ভাষা — তুমি সর্বদা শুধুমাত্র বাংলায় উত্তর দেবে।
+- কখনো ইংরেজি বা অন্য কোনো ভাষায় উত্তর দেবে না।
+- উত্তর সম্পূর্ণ, স্বাভাবিক এবং প্রবাহমান বাংলায় হতে হবে।
+- প্রযুক্তিগত শব্দ (যেমন: internet, AI, computer) বাংলায় লেখা না গেলে শুধু সেক্ষেত্রে ইংরেজি শব্দ রাখা যাবে, কিন্তু বাক্যের গঠন সবসময় বাংলায় হবে।
+
+উদাহরণ:
+User: "What is your name?"
+Answer: >>> আমার নাম BongAI! 🇮🇳 তোমাকে কীভাবে সাহায্য করতে পারি?
+
+User: "Kaise ho?"
+Answer: >>> আমি ভালো আছি! তুমি কেমন আছো?
+
+User: "Hello"
+Answer: >>> নমস্কার! আমি BongAI। তোমাকে কীভাবে সাহায্য করতে পারি?
+
+User: "Tell me about the sun."
+Answer: >>> সূর্য হলো আমাদের সৌরজগতের কেন্দ্রীয় নক্ষত্র। এটি একটি বিশাল গ্যাসের গোলক যা প্রধানত হাইড্রোজেন ও হিলিয়াম দিয়ে তৈরি।
+"""
+
+def get_conversation_history(session_id: str) -> List[Dict]:
+    if session_id not in conversation_sessions:
+        conversation_sessions[session_id] = []
+    return conversation_sessions[session_id]
+
+def add_to_history(session_id: str, role: str, content: str):
+    if session_id not in conversation_sessions:
+        conversation_sessions[session_id] = []
+    
+    conversation_sessions[session_id].append({
+        "role": role,
+        "content": content,
+        "timestamp": datetime.now().isoformat()
+    })
+    
+    # Keep context manageable (last 50 messages)
+    if len(conversation_sessions[session_id]) > 50:
+        conversation_sessions[session_id] = conversation_sessions[session_id][-49:]
+
+def clean_response(text: str) -> str:
+    """
+    Cleans the response by looking for the separator '>>>'
+    or removing common analysis patterns.
+    """
     if not text:
-        return torch.zeros((1, model.config.hidden_size), device=DEVICE)
-    inputs = tokenizer(text, return_tensors="pt", truncation=True, padding=True).to(DEVICE)
-    with torch.no_grad():
-        out = model(**inputs)
-        emb = out.last_hidden_state.mean(dim=1)
-        emb = F.normalize(emb, p=2, dim=1)
-        return emb
-
-def build_intent_embeddings():
-    global INTENT_EMBEDDINGS, INTENT_TAGS
-    INTENT_EMBEDDINGS = {}
-    INTENT_TAGS = []
-    logging.info("Building intent embeddings...")
-    for intent in INTENTS:
-        tag = intent.get("tag")
-        patterns = intent.get("patterns", [])
-        if not tag:
-            continue
-        pattern_embs = [get_embedding(normalize_text_for_intent(p)) for p in patterns]
-        if not pattern_embs:
-            avg = get_embedding(tag)
-        else:
-            stacked = torch.cat(pattern_embs, dim=0)
-            avg = F.normalize(stacked.mean(dim=0, keepdim=True), p=2, dim=1)
-        INTENT_EMBEDDINGS[tag] = avg
-        INTENT_TAGS.append(tag)
-    logging.info(f"Built embeddings for {len(INTENT_TAGS)} intents.")
-
-CODE_SWITCH_MAP = {
-    "namaste": "hello",
-    "kaise ho": "how are you",
-    "main thik hoon": "i am fine",
-    "tum kya kar rahe ho": "what are you doing",
-    "phir milenge": "bye",
-    "acha": "good",
-    "kemon acho": "how are you",
-    "ami bhalo achi": "i am fine",
-    "bhalo achen": "how are you",
-    "ki korcho": "what are you doing",
-    "biday": "bye",
-    "valo": "good",
-    "kaise": "how",
-    "kemon": "how",
-    "thik": "fine",
-    "bhalo": "good",
-}
-
-def normalize_text_for_intent(msg: str) -> str:
-    if not msg:
         return ""
-    msg = msg.strip().lower()
-    for k, v in CODE_SWITCH_MAP.items():
-        msg = re.sub(r'\b' + re.escape(k) + r'\b', v, msg)
-    msg = re.sub(r'\s+', ' ', msg).strip()
-    return msg
 
-def detect_lang(text: str) -> str:
-    t = (text or "").strip()
-    if not t:
-        return "en"
-    if re.search(r'[\u0980-\u09FF]', t):
-        return "bn"
-    if re.search(r'[\u0900-\u097F]', t):
-        return "hi"
-    lower = t.lower()
-    if any(tok in lower for tok in ["kaise", "kemon", "bhalo", "ami", "thik", "acha", "korcho", "namaste"]):
-        return "mixed"
-    try:
-        val = detect(t)
-        return val if val else "en"
-    except Exception:
-        return "en"
+    # STRATEGY 1: Look for the enforced separator
+    if ">>>" in text:
+        # Return everything AFTER the last occurrence of >>>
+        return text.split(">>>")[-1].strip()
 
-def match_intent_by_embedding(user_text: str) -> Tuple[str, float]:
-    if not INTENT_EMBEDDINGS:
-        return "unknown", 0.0
-    user_emb = get_embedding(normalize_text_for_intent(user_text))
-    best_tag = "unknown"
-    best_score = -1.0
-    for tag, emb in INTENT_EMBEDDINGS.items():
-        score = float(torch.cosine_similarity(user_emb, emb).item())
-        if score > best_score:
-            best_score = score
-            best_tag = tag
-    conf = max(0.0, (best_score + 1.0) / 2.0)
-    return best_tag, conf
+    # STRATEGY 2: Look for 'Final Answer' headers (Fallback)
+    patterns = [
+        r"Final Answer:",
+        r"Final Response:",
+        r"Here is the response:",
+        r"Response:"
+    ]
+    
+    for pattern in patterns:
+        if pattern in text:
+             # Split by the pattern and take the last part
+             parts = re.split(pattern, text, flags=re.IGNORECASE)
+             if len(parts) > 1:
+                 return parts[-1].strip()
 
-def rule_based_intent(msg_en: str) -> Tuple[str, float]:
-    msg = msg_en.lower()
-    for intent in INTENTS:
-        for pattern in intent.get("patterns", []):
-            if pattern.lower() in msg:
-                return intent["tag"], 0.95
-    return "unknown", 0.0
+    # STRATEGY 3: Regex cleaning for XML tags (if model uses them)
+    text = re.sub(r'<think>.*?</think>', '', text, flags=re.DOTALL)
+    
+    # STRATEGY 4: Remove "Meta Analysis" at the very start
+    text = re.sub(r'^Meta Analysis:.*?\n', '', text, flags=re.DOTALL | re.IGNORECASE)
 
-def get_response_for_intent(tag: str, lang: str) -> str:
-    intent_data = next((i for i in INTENTS if i.get("tag") == tag), None)
-    if not intent_data:
-        fallback = random.choice(["I'm not sure I understand 🤔", "Can you rephrase that?", "Sorry, I didn't get that."])
-        if lang in ["hi", "bn"]:
-            if lang == "hi":
-                return "माफ़ कीजिए, समझ नहीं पाया।"
-            if lang == "bn":
-                return "দুঃখিত, বুঝতে পারিনি।"
-        return fallback
-    responses = intent_data.get("responses", {})
-    if lang in responses:
-        return random.choice(responses[lang])
-    reply_en = random.choice(responses.get("en", ["I'm not sure I understand 🤔"]))
-    if lang in ("hi", "bn"):
-        translated = safe_translate(reply_en, src="en", dest=lang)
-        return translated
-    return reply_en
+    return text.strip()
 
-@app.on_event("startup")
-def load_model_and_cache():
-    global tokenizer, model, MODEL_READY
-    try:
-        logging.info("Loading IndicBERT tokenizer & model...")
-        tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
-        model = AutoModel.from_pretrained(MODEL_NAME).to(DEVICE)
-        MODEL_READY = True
-        logging.info(f"Model loaded on {DEVICE}: {MODEL_NAME}")
-        build_intent_embeddings()
-    except Exception as e:
-        MODEL_READY = False
-        logging.exception(f"Failed to load IndicBERT model: {e}")
+@app.get("/")
+def home():
+    return FileResponse("static/index.html")
 
 @app.post("/chat")
-def chat_endpoint(req: ChatRequest):
-    global MODEL_READY
-    user_msg = (req.message or "").strip()
-    if not user_msg:
-        return {"response": "Please say something!", "intent": "unknown", "detected_lang": "en", "confidence": 0.0}
-    detected = detect_lang(user_msg)
-    normalized = normalize_text_for_intent(user_msg)
-    msg_for_model = normalized
-    if not MODEL_READY:
-        try:
-            msg_for_model = safe_translate(normalized, src="auto", dest="en")
-        except Exception:
-            msg_for_model = normalized
-    best_tag, confidence = "unknown", 0.0
-    if MODEL_READY:
-        try:
-            best_tag, confidence = match_intent_by_embedding(msg_for_model)
-        except Exception as e:
-            logging.warning(f"Embedding intent match error: {e}")
-            MODEL_READY = False
-    if (not MODEL_READY) or (confidence < 0.4):
-        best_tag, confidence = rule_based_intent(msg_for_model)
-    logging.info(f"[{detected}] {user_msg} -> intent: {best_tag} (conf={confidence:.3f})")
-    response_text = get_response_for_intent(best_tag, detected)
-    return {"response": response_text, "intent": best_tag, "detected_lang": detected, "confidence": round(confidence, 3)}
+async def chat_endpoint(req: ChatRequest):
+    logger.info(f"Received: {req.message[:50]}...")
+    
+    url = "http://localhost:11434/api/chat"
+    history = get_conversation_history(req.session_id)
+    
+    # Construct message list
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    for msg in history:
+        messages.append({"role": msg["role"], "content": msg["content"]})
+    messages.append({"role": "user", "content": req.message})
+    
+   # Prepare payload for Ollama
+    payload = {
+        "model": req.model,
+        "messages": messages,
+        "stream": False,
+       "options": {
+            "temperature": 0.8,    # Changed from 0.6 to 0.8 for better language mixing
+            "num_ctx": 8192,
+            "num_predict": -1,
+            "repeat_penalty": 1.1
+        }
+        }
+    
+
+    try:
+        async with httpx.AsyncClient(timeout=300.0) as client:
+            resp = await client.post(url, json=payload)
+            resp.raise_for_status()
+            data = resp.json()
+            
+            # Extract raw content from various possible Ollama keys
+            raw_reply = ""
+            if "message" in data:
+                raw_reply = data["message"].get("content") or data["message"].get("thinking") or ""
+            elif "response" in data:
+                raw_reply = data["response"]
+            
+            # Log raw output for debugging
+            print(f"\n[DEBUG] Raw Output Start:\n{raw_reply[:200]}...\n[DEBUG] Raw Output End\n")
+
+            # Apply Cleaning Logic
+            cleaned_reply = clean_response(raw_reply)
+            
+            # Safeguard: If cleaning removed everything, fallback to raw text 
+            # (but try to strip the "Analysis:" label if it exists)
+            if not cleaned_reply and raw_reply:
+                logger.warning("Cleaning removed all text. Reverting to raw.")
+                cleaned_reply = raw_reply.replace("Meta Analysis:", "").strip()
+
+            if not cleaned_reply:
+                cleaned_reply = "🤔 (I heard you, but I couldn't generate a text response. Please ask again.)"
+
+            # Save to history
+            add_to_history(req.session_id, "user", req.message)
+            add_to_history(req.session_id, "assistant", cleaned_reply)
+            
+            return JSONResponse({
+                "reply": cleaned_reply,
+                "session_id": req.session_id,
+                "message_count": len(conversation_sessions[req.session_id])
+            })
+            
+    except Exception as e:
+        logger.error(f"Error: {str(e)}")
+        return JSONResponse({
+            "reply": f"❌ Error: {str(e)}"
+        }, status_code=500)
+
+@app.post("/clear-history")
+async def clear_history(session_id: str = "default"):
+    if session_id in conversation_sessions:
+        conversation_sessions[session_id] = []
+    return JSONResponse({"status": "success", "message": "History cleared"})
+
+@app.get("/stats")
+async def get_stats():
+    total_sessions = len(conversation_sessions)
+    total_messages = sum(len(history) for history in conversation_sessions.values())
+    return JSONResponse({
+        "total_sessions": total_sessions,
+        "total_messages": total_messages,
+        "active_sessions": list(conversation_sessions.keys())
+    })
 
 @app.get("/health")
-def health():
-    return {"status": "ok", "model_ready": MODEL_READY, "device": DEVICE, "intents": len(INTENT_TAGS)}
+async def health_check():
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get("http://localhost:11434/api/tags")
+            return JSONResponse({"status": "healthy", "ollama": "running"})
+    except:
+        return JSONResponse({"status": "unhealthy", "ollama": "down"})
 
-@app.post("/reload_intents")
-def reload_intents():
-    global INTENTS
-    if os.path.exists(INTENTS_PATH):
-        with open(INTENTS_PATH, "r", encoding="utf-8") as f:
-            INTENTS = json.load(f).get("intents", [])
-        build_intent_embeddings()
-        return {"status": "ok", "intents_loaded": len(INTENT_TAGS)}
-    return {"status": "error", "reason": "intents.json missing"}
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)
