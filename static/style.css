@@ -586,3 +586,33 @@ input::placeholder {
         padding: 0 20px 15px;
     }
 }
+
+/* ⏱️ NEW: response time feature */
+.response-time {
+    font-size: 11px;
+    opacity: 0.75;
+    margin-top: 6px;
+    margin-left: 10px;
+    color: #ff6b35;
+    font-weight: 600;
+    display: inline-block;
+}
+
+#responseTimeBadge {
+    color: #ff6b35;
+    font-weight: 600;
+}
+
+body.light-theme .response-time,
+body.light-theme #responseTimeBadge {
+    color: #ff6b35;
+}
+
+/* 🔒 NEW: privacy banner */
+.privacy-banner {
+    background: #1e293b;
+    color: white;
+    padding: 10px;
+    text-align: center;
+    font-size: 14px;
+}

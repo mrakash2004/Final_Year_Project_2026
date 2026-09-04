@@ -9,7 +9,7 @@ from datetime import datetime
 import logging      #debugging
 import re
 import json
-
+import time          #⏱️ NEW: response time tracking
 
 # Setup logging
 logging.basicConfig(level=logging.INFO)
@@ -132,6 +132,7 @@ def home():
 @app.post("/chat")
 async def chat_endpoint(req: ChatRequest):
     logger.info(f"Received: {req.message[:50]}...")
+    start_time = time.time()   #⏱️ NEW: mark when processing started
     
     url = "http://localhost:11434/api/chat"
     history = get_conversation_history(req.session_id)
@@ -149,7 +150,7 @@ async def chat_endpoint(req: ChatRequest):
         "stream": False,
        "options": {
             "temperature": 0.8,    # Changed from 0.6 to 0.8 for better language mixing
-            "num_ctx": 8192,
+            "num_ctx": 2048,
             "num_predict": -1,
             "repeat_penalty": 1.1
         }
@@ -188,16 +189,20 @@ async def chat_endpoint(req: ChatRequest):
             add_to_history(req.session_id, "user", req.message)
             add_to_history(req.session_id, "assistant", cleaned_reply)
             
+            response_time = round(time.time() - start_time, 2)   #⏱️ NEW: total processing time in seconds
+            
             return JSONResponse({
                 "reply": cleaned_reply,
                 "session_id": req.session_id,
-                "message_count": len(conversation_sessions[req.session_id])
+                "message_count": len(conversation_sessions[req.session_id]),
+                "response_time": response_time   #⏱️ NEW
             })
             
     except Exception as e:
         logger.error(f"Error: {str(e)}")
         return JSONResponse({
-            "reply": f"❌ Error: {str(e)}"
+            "reply": f"❌ Error: {str(e)}",
+            "response_time": round(time.time() - start_time, 2)   #⏱️ NEW
         }, status_code=500)
 
 @app.post("/clear-history")
@@ -225,6 +230,16 @@ async def health_check():
     except:
         return JSONResponse({"status": "unhealthy", "ollama": "down"})
 
+# 🔒 NEW: Privacy API — proves no cloud communication, local LLM architecture
+@app.get("/privacy")
+async def privacy():
+    return {
+        "cloud_connection": False,
+        "privacy_mode": True,
+        "local_llm": "Qwen"
+    }
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8000)
+

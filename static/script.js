@@ -82,6 +82,8 @@ async function sendMessage() {
 
     showTypingIndicator();
 
+    const startTime = performance.now(); // ⏱️ NEW: fallback timer
+
     try {
         const response = await fetch("/chat", {
             method: "POST",
@@ -95,7 +97,14 @@ async function sendMessage() {
 
         const data = await response.json();
         removeTypingIndicator();
-        addMessage(data.reply, "bot");
+
+        // ⏱️ NEW: prefer the backend-measured time, fall back to round-trip time
+        const responseTime = (data.response_time !== undefined)
+            ? data.response_time
+            : Number(((performance.now() - startTime) / 1000).toFixed(2));
+        updateResponseTimeBadge(responseTime);
+
+        addMessage(data.reply, "bot", responseTime);
 
         if (data.message_count) {
             messageCount = data.message_count;
@@ -111,7 +120,7 @@ async function sendMessage() {
     }
 }
 
-function addMessage(text, sender) {
+function addMessage(text, sender, responseTime = null) {
     const chat = document.getElementById("chat");
     const div = document.createElement("div");
     div.className = 'msg ' + sender;
@@ -146,12 +155,29 @@ function addMessage(text, sender) {
     });
     div.appendChild(timestamp);
 
+    // ⏱️ NEW: show response time next to the timestamp on bot replies
+    if (sender === 'bot' && responseTime !== null) {
+        const timeTag = document.createElement('span');
+        timeTag.className = 'response-time';
+        timeTag.textContent = '⏱️ ' + responseTime + 's';
+        div.appendChild(timeTag);
+    }
+
     chat.appendChild(div);
     chat.scrollTop = chat.scrollHeight;
 
-    messageHistory.push({ text, sender, timestamp: new Date() });
+    messageHistory.push({ text, sender, timestamp: new Date(), responseTime });
     messageCount++;
     updateMessageCounter();
+}
+
+// ⏱️ NEW: updates the small badge in the header with the latest response time
+function updateResponseTimeBadge(time) {
+    const badge = document.getElementById('responseTimeBadge');
+    if (badge) {
+        badge.textContent = '⏱️ ' + time + 's';
+        badge.style.display = 'inline-block';
+    }
 }
 
 function copyMessage(btn) {
@@ -211,6 +237,10 @@ async function clearChat() {
             updateMessageCounter();
             document.getElementById('suggestions').style.display = 'flex';
             document.getElementById('contextIndicator').style.display = 'none';
+
+            // ⏱️ NEW: reset the response time badge
+            const badge = document.getElementById('responseTimeBadge');
+            if (badge) badge.style.display = 'none';
         } catch (err) {
             console.error('Clear failed:', err);
         }
@@ -323,4 +353,3 @@ window.addEventListener('DOMContentLoaded', () => {
     console.log('📱 Session ID:', SESSION_ID);
     console.log('💡 Tip: Press Ctrl+K to focus input, Ctrl+E to export chat');
 });
-
